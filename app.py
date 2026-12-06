@@ -12,7 +12,7 @@ app = FastAPI()
 device = "cpu"
 torch.set_num_threads(4)
 
-VOICES_DIR = "/app/saved_voices"
+VOICES_DIR = os.path.join(os.getcwd(), "saved_voices")
 os.makedirs(VOICES_DIR, exist_ok=True)
 
 print("Multilingual Indian Accent Voice Studio load ho raha hai...")
@@ -209,6 +209,41 @@ async def clone_voice(
         candidate = os.path.join(VOICES_DIR, f"{saved_voice}.wav")
         if not os.path.exists(candidate):
             raise HTTPException(status_code=404, detail="Saved voice nahi mili")
+        prompt_path = candidate
+    elif audio_prompt:
+        temp_input = os.path.join(VOICES_DIR, f"temp_{audio_prompt.filename}")
+        with open(temp_input, "wb") as f:
+            f.write(await audio_prompt.read())
+        prompt_path = temp_input
+        if save_as:
+            clean_name = "".join(c for c in save_as if c.isalnum() or c in ("-", "_"))
+            if clean_name:
+                shutil.copy(temp_input, os.path.join(VOICES_DIR, f"{clean_name}.wav"))
+    else:
+        raise HTTPException(status_code=400, detail="Audio sample zaroori hai")
+
+    try:
+        wav = model.generate(
+            text,
+            language_id=language_id,
+            audio_prompt_path=prompt_path,
+            exaggeration=exaggeration,
+            cfg_weight=0.5
+        )
+        buf = io.BytesIO()
+        audio_np = wav.squeeze(0).cpu().numpy()
+        sf.write(buf, audio_np, model.sr, format="WAV")
+        buf.seek(0)
+        return StreamingResponse(buf, media_type="audio/wav")
+    finally:
+        if temp_input and os.path.exists(temp_input):
+            os.remove(temp_input)
+
+if __name__ == "__main__":
+    import uvicorn
+    port = int(os.environ.get("SERVER_PORT") or os.environ.get("PORT") or 8000)
+    uvicorn.run(app, host="0.0.0.0", port=port)
+de=404, detail="Saved voice nahi mili")
         prompt_path = candidate
     elif audio_prompt:
         temp_input = f"/tmp/{audio_prompt.filename}"
